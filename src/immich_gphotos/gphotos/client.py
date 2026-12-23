@@ -1,3 +1,4 @@
+import logging
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -27,6 +28,7 @@ from immich_gphotos.gphotos.protocol import GPhotosError
 from immich_gphotos.models import ErrorClass
 
 ALBUM_BATCH = 500
+logger = logging.getLogger(__name__)
 
 _AUTH_MARKERS = (
     "401",
@@ -222,22 +224,52 @@ class GpmcClient:
             raise GPhotosError(f"{action} failed: {exc}", classify_gpmc_error(exc)) from exc
 
     def exists(self, checksum: str) -> str | None:
-        return self._guard("hash lookup", lambda client: client.get_media_key_by_hash(checksum))
+        key = self._guard("hash lookup", lambda client: client.get_media_key_by_hash(checksum))
+        if key is None:
+            return None
+        if not isinstance(key, str) or not key:
+            logger.warning(
+                "gpmc hash lookup returned non-string media key (%s); treating as not found",
+                type(key).__name__,
+            )
+            return None
+        return key
 
-    def upload(self, path: Path, *, checksum: str, filename: str) -> str:
-        result = self._guard(
+    def _upload_once(self, path: Path, *, checksum: str, filename: str, force_upload: bool) -> Any:
+        return self._guard(
             "upload",
             lambda client: client.upload(
                 target={path: {"hash": checksum, "filename": filename}},
+                force_upload=force_upload,
                 use_quota=self._quality == "quota",
                 saver=self._quality == "saver",
                 show_progress=False,
                 threads=1,
             ),
         )
+
+    def upload(self, path: Path, *, checksum: str, filename: str) -> str:
+        result = self._upload_once(path, checksum=checksum, filename=filename, force_upload=False)
         if not result:
             raise GPhotosError("upload returned no media key", ErrorClass.UNKNOWN)
-        return next(iter(result.values()))
+        media_key = next(iter(result.values()))
+        if not isinstance(media_key, str) or not media_key:
+            # gpmc's upload() also calls find_remote_media_by_hash unless force_upload=True,
+            # which can return a dict when blackboxprotobuf decodes a nested submessage.
+            logger.warning(
+                "gpmc upload returned non-string media key (%s); retrying with force_upload=True",
+                type(media_key).__name__,
+            )
+            result = self._upload_once(path, checksum=checksum, filename=filename, force_upload=True)
+            if not result:
+                raise GPhotosError("upload returned no media key", ErrorClass.UNKNOWN)
+            media_key = next(iter(result.values()))
+            if not isinstance(media_key, str) or not media_key:
+                raise GPhotosError(
+                    f"upload returned invalid media key of type {type(media_key).__name__}",
+                    ErrorClass.UNKNOWN,
+                )
+        return media_key
 
     def create_album(self, name: str, media_keys: Sequence[str]) -> str:
         keys = list(media_keys)

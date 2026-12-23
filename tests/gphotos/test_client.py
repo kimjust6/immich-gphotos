@@ -193,3 +193,63 @@ def test_google_operations_are_reachable_from_a_non_main_thread():
 
     assert isinstance(exc, GPhotosError), f"expected GPhotosError, got {type(exc).__name__}: {exc}"
     assert exc.error_class is ErrorClass.AUTH_INVALID
+
+
+def test_exists_treats_non_string_media_key_as_not_found(monkeypatch):
+    """blackboxprotobuf in gpmc can decode a field as a dict instead of a str;
+    passing that dict through to AssetRepo.mark_synced crashes sqlite3 with
+    `Error binding parameter 3: type 'dict' is not supported`."""
+
+    class FakeGpmc:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get_media_key_by_hash(self, checksum):
+            return {"1": "unexpected-submessage"}
+
+    monkeypatch.setattr("gpmc.Client", FakeGpmc)
+    client = GpmcClient(auth_data="irrelevant")
+    assert client.exists("checksum") is None
+
+
+def test_upload_retries_with_force_upload_when_gpmc_returns_dict(monkeypatch, tmp_path):
+    calls: list[bool] = []
+
+    class FakeGpmc:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def upload(self, target, force_upload=False, **kwargs):
+            calls.append(force_upload)
+            path = next(iter(target))
+            if not force_upload:
+                return {str(path): {"1": "unexpected-submessage"}}
+            return {str(path): "real-media-key"}
+
+    monkeypatch.setattr("gpmc.Client", FakeGpmc)
+    path = tmp_path / "photo.jpg"
+    path.write_bytes(b"data")
+
+    client = GpmcClient(auth_data="irrelevant")
+    assert client.upload(path, checksum="checksum", filename="photo.jpg") == "real-media-key"
+    assert calls == [False, True]
+
+
+def test_upload_raises_gphotos_error_if_force_upload_still_returns_dict(monkeypatch, tmp_path):
+    class FakeGpmc:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def upload(self, target, force_upload=False, **kwargs):
+            path = next(iter(target))
+            return {str(path): {"1": "unexpected-submessage"}}
+
+    monkeypatch.setattr("gpmc.Client", FakeGpmc)
+    path = tmp_path / "photo.jpg"
+    path.write_bytes(b"data")
+
+    client = GpmcClient(auth_data="irrelevant")
+    with pytest.raises(GPhotosError) as excinfo:
+        client.upload(path, checksum="checksum", filename="photo.jpg")
+
+    assert excinfo.value.error_class is ErrorClass.UNKNOWN
