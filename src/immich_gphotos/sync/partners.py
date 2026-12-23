@@ -11,16 +11,15 @@ def in_timeline_partner_ids(immich: ImmichClient) -> set[str]:
         return set()
 
 
-def enqueue_partner_bucket(
+def enqueue_asset_ids(
     immich: ImmichClient,
     assets: AssetRepo,
-    partner_id: str,
-    bucket: str,
+    asset_ids: list[str],
     priority: Priority,
 ) -> tuple[int, int]:
-    """Fetch unseen assets from one partner timeline bucket and enqueue them."""
+    """Fetch unseen assets by ID and enqueue them."""
     scanned = enqueued = 0
-    for asset_id in immich.bucket_asset_ids(partner_id, bucket):
+    for asset_id in asset_ids:
         scanned += 1
         existing = assets.get(asset_id)
         if existing is not None and existing.ineligible_reason != ALBUM_EXCLUDED_REASON:
@@ -29,3 +28,14 @@ def enqueue_partner_bucket(
         if assets.upsert_pending(asset, priority):
             enqueued += 1
     return scanned, enqueued
+
+
+def enqueue_partner_bucket(
+    immich: ImmichClient,
+    assets: AssetRepo,
+    partner_id: str,
+    bucket: str,
+    priority: Priority,
+) -> tuple[int, int]:
+    """Fetch unseen assets from one partner timeline bucket and enqueue them."""
+    return enqueue_asset_ids(immich, assets, immich.bucket_asset_ids(partner_id, bucket), priority)

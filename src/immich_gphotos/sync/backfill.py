@@ -6,7 +6,7 @@ from immich_gphotos.immich.protocol import ImmichClient
 from immich_gphotos.models import Priority
 from immich_gphotos.store.assets import AssetRepo
 from immich_gphotos.store.kv import CursorRepo
-from immich_gphotos.sync.partners import enqueue_partner_bucket, in_timeline_partner_ids
+from immich_gphotos.sync.partners import enqueue_asset_ids, enqueue_partner_bucket, in_timeline_partner_ids
 
 BACKFILL_CURSOR = "backfill"
 
@@ -79,20 +79,42 @@ class BackfillJob:
                     self._cursors.delete(BACKFILL_CURSOR)
                     return BackfillProgress(page=0, scanned=scanned, enqueued=enqueued, done=True)
 
-                partner_id, bucket = queue[index]
-                bucket_scanned, bucket_enqueued = enqueue_partner_bucket(
-                    self._immich, self._assets, partner_id, bucket, Priority.BACKFILL
-                )
-                scanned += bucket_scanned
-                enqueued += bucket_enqueued
+                if state.get("phase") == "albums":
+                    album_id = queue[index]
+                    batch_scanned, batch_enqueued = enqueue_asset_ids(
+                        self._immich,
+                        self._assets,
+                        self._immich.album_asset_ids(album_id),
+                        Priority.BACKFILL,
+                    )
+                else:
+                    partner_id, bucket = queue[index]
+                    batch_scanned, batch_enqueued = enqueue_partner_bucket(
+                        self._immich, self._assets, partner_id, bucket, Priority.BACKFILL
+                    )
+                scanned += batch_scanned
+                enqueued += batch_enqueued
 
                 index += 1
                 if index >= len(queue):
+                    if state.get("phase") == "albums" and self._settings.partners_enabled:
+                        partner_queue = [
+                            [partner.id, bucket]
+                            for partner in self._immich.list_partners()
+                            if not partner.in_timeline
+                            for bucket in self._immich.list_partner_buckets(partner.id)
+                        ]
+                        if partner_queue:
+                            self._cursors.set(
+                                BACKFILL_CURSOR,
+                                json.dumps({"phase": "partners", "queue": partner_queue, "index": 0}),
+                            )
+                            continue
                     self._cursors.delete(BACKFILL_CURSOR)
                     return BackfillProgress(page=0, scanned=scanned, enqueued=enqueued, done=True)
                 self._cursors.set(
                     BACKFILL_CURSOR,
-                    json.dumps({"phase": "partners", "queue": queue, "index": index}),
+                    json.dumps({"phase": state["phase"], "queue": queue, "index": index}),
                 )
                 continue
 
@@ -108,6 +130,18 @@ class BackfillJob:
                 if self._assets.upsert_pending(asset, Priority.BACKFILL):
                     enqueued += 1
             if result.next_page is None:
+                albums_to_walk = (
+                    self._immich.list_albums()
+                    if self._settings.albums_only
+                    else self._immich.list_shared_albums()
+                )
+                album_queue = [album.id for album in albums_to_walk]
+                if album_queue:
+                    self._cursors.set(
+                        BACKFILL_CURSOR,
+                        json.dumps({"phase": "albums", "queue": album_queue, "index": 0}),
+                    )
+                    continue
                 if self._settings.partners_enabled:
                     queue = [
                         [partner.id, bucket]

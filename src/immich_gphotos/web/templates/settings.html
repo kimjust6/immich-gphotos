@@ -19,6 +19,11 @@
       <input type="checkbox" name="albums_enabled" class="switch">
     </label>
     <label class="field">
+      <span class="field__label">Only sync photos from albums I have access to</span>
+      <input type="checkbox" name="albums_only" class="switch">
+      <p class="field__hint">Restrict uploads to photos and videos in your own or shared Immich albums.</p>
+    </label>
+    <label class="field">
       <span class="field__label">Sync partner-shared photos</span>
       <input type="checkbox" name="partners_enabled" class="switch">
       <p class="field__hint">Include photos and videos shared with you by Immich partners.</p>
@@ -91,6 +96,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const s = await response.json();
       form.quality.value = s.quality;
       form.albums_enabled.checked = s.albums_enabled;
+      form.albums_only.checked = s.albums_only;
       form.partners_enabled.checked = s.partners_enabled;
       form.deletions_enabled.checked = s.deletions_enabled;
       deletionsEnabledAtLoad = s.deletions_enabled;
@@ -140,6 +146,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const body = {
         quality: form.quality.value,
         albums_enabled: form.albums_enabled.checked,
+        albums_only: form.albums_only.checked,
         partners_enabled: form.partners_enabled.checked,
         deletions_enabled: form.deletions_enabled.checked,
         worker_threads: Number(form.worker_threads.value),

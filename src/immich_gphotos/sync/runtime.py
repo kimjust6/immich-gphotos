@@ -212,7 +212,10 @@ class Runtime:
         if len(wave) <= 1 or self._closing.is_set():
             return [
                 self._worker.process(
-                    stored, transfer_allowed=window_open, album_allowlist_ids=album_allowlist_ids
+                    stored,
+                    transfer_allowed=window_open,
+                    album_allowlist_ids=album_allowlist_ids,
+                    albums_only=self._settings.albums_only,
                 )
                 for stored in wave
             ]
@@ -226,6 +229,7 @@ class Runtime:
                         stored,
                         transfer_allowed=window_open,
                         album_allowlist_ids=album_allowlist_ids,
+                        albums_only=self._settings.albums_only,
                     )
                 )
             except RuntimeError:
@@ -241,6 +245,7 @@ class Runtime:
                         remaining,
                         transfer_allowed=window_open,
                         album_allowlist_ids=album_allowlist_ids,
+                        albums_only=self._settings.albums_only,
                     )
                     for remaining in wave[i:]
                 )
@@ -306,9 +311,13 @@ class Runtime:
         what this fresh resolution then actually gets to act on.
         """
         allowlist = self._settings.filters.album_allowlist
-        if not allowlist:
+        if allowlist:
+            album_ids = list(allowlist)
+        elif self._settings.albums_only:
+            album_ids = [album.id for album in self._immich.list_albums()]
+        else:
             return None
         ids: set[str] = set()
-        for album_id in allowlist:
+        for album_id in album_ids:
             ids.update(self._immich.album_asset_ids(album_id))
         return frozenset(ids)

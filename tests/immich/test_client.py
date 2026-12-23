@@ -346,3 +346,36 @@ def test_get_asset():
     assert asset.immich_id == "p-a1"
     assert asset.owner_id == "p1"
     assert asset.filename == "PARTNER.JPG"
+
+
+@respx.mock
+def test_list_shared_albums():
+    respx.get(f"{BASE}/api/albums", params={"shared": "true"}).mock(
+        return_value=httpx.Response(
+            200,
+            json=[{"id": "alb-2", "albumName": "Shared", "assetCount": 3}],
+        )
+    )
+    albums = client().list_shared_albums()
+    assert [(a.id, a.name) for a in albums] == [("alb-2", "Shared")]
+
+
+@respx.mock
+def test_list_albums_includes_shared_albums_and_deduplicates():
+    respx.get(f"{BASE}/api/albums", params=None).mock(
+        return_value=httpx.Response(
+            200,
+            json=[{"id": "alb-1", "albumName": "Own", "assetCount": 1}],
+        )
+    )
+    respx.get(f"{BASE}/api/albums", params={"shared": "true"}).mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": "alb-1", "albumName": "Own", "assetCount": 1},
+                {"id": "alb-2", "albumName": "Shared", "assetCount": 3},
+            ],
+        )
+    )
+    albums = client().list_albums()
+    assert [(a.id, a.name) for a in albums] == [("alb-1", "Own"), ("alb-2", "Shared")]

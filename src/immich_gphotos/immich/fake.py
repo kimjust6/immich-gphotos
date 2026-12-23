@@ -13,6 +13,7 @@ class FakeImmichClient:
         assets: list[Asset] | None = None,
         contents: dict[str, bytes] | None = None,
         albums: dict[str, list[str]] | None = None,
+        shared_albums: dict[str, list[str]] | None = None,
         permissions: set[str] | None = None,
         version: tuple[int, int, int] = (3, 2, 2),
         method_keys: set[str] | None = None,
@@ -24,6 +25,7 @@ class FakeImmichClient:
         self.assets = assets or []
         self.contents = contents or {}
         self.albums = albums or {}
+        self.shared_albums = shared_albums or {}
         self.permissions = permissions or set()
         self.version = version
         self.method_keys = {"immich-plugin-core#webhook"} if method_keys is None else method_keys
@@ -84,11 +86,19 @@ class FakeImmichClient:
         return self.taken_at.get(asset_id)
 
     def list_albums(self) -> list[ImmichAlbum]:
-        return [ImmichAlbum(id=k, name=f"Album {k}", asset_count=len(v)) for k, v in self.albums.items()]
+        merged = {**self.albums, **self.shared_albums}
+        return [ImmichAlbum(id=k, name=f"Album {k}", asset_count=len(v)) for k, v in merged.items()]
+
+    def list_shared_albums(self) -> list[ImmichAlbum]:
+        return [
+            ImmichAlbum(id=k, name=f"Album {k}", asset_count=len(v)) for k, v in self.shared_albums.items()
+        ]
 
     def album_asset_ids(self, album_id: str) -> list[str]:
         self.album_asset_ids_calls.append(album_id)
-        return list(self.albums.get(album_id, []))
+        if album_id in self.albums:
+            return list(self.albums[album_id])
+        return list(self.shared_albums.get(album_id, []))
 
     def list_partners(self) -> list[ImmichPartner]:
         return list(self.partners)

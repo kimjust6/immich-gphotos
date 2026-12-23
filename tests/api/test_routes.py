@@ -192,13 +192,14 @@ def test_settings_roundtrip(rig):
     http, _, _ = rig
     response = http.put(
         "/api/settings",
-        json={"quality": "saver", "albums_enabled": False, "partners_enabled": False},
+        json={"quality": "saver", "albums_enabled": False, "albums_only": True, "partners_enabled": True},
     )
     assert response.status_code == 200
     body = http.get("/api/settings").json()
     assert body["quality"] == "saver"
     assert body["albums_enabled"] is False
-    assert body["partners_enabled"] is False
+    assert body["albums_only"] is True
+    assert body["partners_enabled"] is True
 
 
 def test_settings_reject_an_unknown_quality(rig):

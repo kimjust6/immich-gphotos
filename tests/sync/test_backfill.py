@@ -186,3 +186,43 @@ def test_backfill_skips_partners_when_disabled(tmp_path):
     assert assets.get("own-1") is not None
     assert assets.get("p1-a1") is None
     assert assets.get("p2-a1") is None
+
+
+def test_backfill_includes_accessible_albums_when_albums_only_enabled(tmp_path):
+    clock = FakeClock()
+    conn = connect(tmp_path / "t.db")
+    immich = FakeImmichClient(
+        albums={"own-alb": ["own-a1"]},
+        shared_albums={"shared-alb": ["shared-a1"]},
+        partner_assets={"own-a1": asset("own-a1"), "shared-a1": asset("shared-a1")},
+    )
+    assets = AssetRepo(conn, clock)
+    job = BackfillJob(immich, assets, CursorRepo(conn), Settings(albums_only=True))
+    job.start()
+
+    while not job.run_slice(pages=1).done:
+        pass
+
+    assert assets.get("own-a1") is not None
+    assert assets.get("shared-a1") is not None
+    assert assets.get("shared-a1").priority is Priority.BACKFILL
+
+
+def test_backfill_includes_shared_albums_even_when_albums_only_disabled(tmp_path):
+    clock = FakeClock()
+    conn = connect(tmp_path / "t.db")
+    immich = FakeImmichClient(
+        assets=[asset("own-1")],
+        shared_albums={"shared-alb": ["shared-a1"]},
+        partner_assets={"shared-a1": asset("shared-a1")},
+    )
+    assets = AssetRepo(conn, clock)
+    job = BackfillJob(immich, assets, CursorRepo(conn), Settings(albums_only=False))
+    job.start()
+
+    while not job.run_slice(pages=1).done:
+        pass
+
+    assert assets.get("own-1") is not None
+    assert assets.get("shared-a1") is not None
+    assert assets.get("shared-a1").priority is Priority.BACKFILL

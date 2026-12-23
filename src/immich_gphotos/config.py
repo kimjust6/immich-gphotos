@@ -74,7 +74,8 @@ class Settings:
     reconcile_page_size: int = 1000
     reconcile_overlap: timedelta = timedelta(minutes=5)
     albums_enabled: bool = True
-    partners_enabled: bool = True
+    albums_only: bool = False
+    partners_enabled: bool = False
     deletions_enabled: bool = False
     window: Window | None = None
     bandwidth_bytes_per_second: int | None = None

@@ -141,11 +141,23 @@ class HttpImmichClient:
         """
         return self._request("GET", f"/assets/{asset_id}").json().get("fileCreatedAt")
 
-    def list_albums(self) -> list[ImmichAlbum]:
+    def list_shared_albums(self) -> list[ImmichAlbum]:
+        """Albums shared with the authenticated user by other users."""
         return [
             ImmichAlbum(id=a["id"], name=a["albumName"], asset_count=a.get("assetCount", 0))
-            for a in self._request("GET", "/albums").json()
+            for a in self._request("GET", "/albums", params={"shared": "true"}).json()
         ]
+
+    def list_albums(self) -> list[ImmichAlbum]:
+        seen: dict[str, ImmichAlbum] = {}
+        for params in (None, {"shared": "true"}):
+            for a in self._request("GET", "/albums", params=params).json():
+                aid = a["id"]
+                if aid not in seen:
+                    seen[aid] = ImmichAlbum(
+                        id=aid, name=a["albumName"], asset_count=a.get("assetCount", 0)
+                    )
+        return list(seen.values())
 
     def album_asset_ids(self, album_id: str) -> list[str]:
         """Every non-trashed asset in an Immich album.

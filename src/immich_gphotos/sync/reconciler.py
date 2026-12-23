@@ -7,7 +7,7 @@ from immich_gphotos.immich.protocol import ImmichClient
 from immich_gphotos.models import Priority
 from immich_gphotos.store.assets import AssetRepo
 from immich_gphotos.store.kv import CursorRepo
-from immich_gphotos.sync.partners import enqueue_partner_bucket, in_timeline_partner_ids
+from immich_gphotos.sync.partners import enqueue_asset_ids, enqueue_partner_bucket, in_timeline_partner_ids
 
 RECONCILE_CURSOR = "reconcile"
 
@@ -87,6 +87,21 @@ class Reconciler:
                     f"reconciler pagination did not advance: page {requested_page} was"
                     f" followed by next_page {page}"
                 )
+
+        albums_to_walk = (
+            self._immich.list_albums()
+            if self._settings.albums_only
+            else self._immich.list_shared_albums()
+        )
+        for album in albums_to_walk:
+            album_scanned, album_enqueued = enqueue_asset_ids(
+                self._immich,
+                self._assets,
+                self._immich.album_asset_ids(album.id),
+                Priority.RECONCILE,
+            )
+            scanned += album_scanned
+            enqueued += album_enqueued
 
         if self._settings.partners_enabled:
             for partner in self._immich.list_partners():
