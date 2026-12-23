@@ -49,18 +49,10 @@ class AlbumMirror:
             if not keys:
                 continue
             touched += 1
-            recreated = False
             for start in range(0, len(keys), ALBUM_BATCH):
                 batch = keys[start : start + ALBUM_BATCH]
-                if not self._push(album, batch):
-                    recreated = True
-                    break
+                self._push(album, batch)
                 added += len(batch)
-            if recreated:
-                for start in range(0, len(keys := self._pending_media_keys(album)), ALBUM_BATCH):
-                    batch = keys[start : start + ALBUM_BATCH]
-                    self._push(album, batch)
-                    added += len(batch)
         return AlbumSyncResult(albums=touched, added=added)
 
     def renamed_albums(self) -> list[RenamedAlbum]:
@@ -105,26 +97,36 @@ class AlbumMirror:
     def _push(self, album: ImmichAlbum, batch: list[tuple[str, str]]) -> bool:
         media_keys = [key for _, key in batch]
         target_key, mapping = self._target(album, len(batch))
+        album_name = self._album_name(album, target_key)
 
         if mapping is None:
-            gp_album_id = self._gphotos.create_album(self._album_name(album, target_key), media_keys)
-            self._albums.put(
-                target_key,
-                gp_album_id,
-                self._album_name(album, target_key),
-                item_count=len(media_keys),
-                overflow_of=None if target_key == album.id else album.id,
-            )
+            existing = self._albums.mapping_by_name(album_name)
+            if existing is not None and existing.item_count + len(media_keys) <= GOOGLE_ALBUM_LIMIT:
+                self._gphotos.add_to_album(existing.gp_album_id, media_keys)
+                self._albums.put(
+                    target_key,
+                    existing.gp_album_id,
+                    album_name,
+                    item_count=existing.item_count + len(media_keys),
+                    overflow_of=None if target_key == album.id else album.id,
+                )
+                if existing.immich_album_id == target_key:
+                    self._albums.bump(target_key, len(media_keys))
+            else:
+                gp_album_id = self._gphotos.create_album(album_name, media_keys)
+                self._albums.put(
+                    target_key,
+                    gp_album_id,
+                    album_name,
+                    item_count=len(media_keys),
+                    overflow_of=None if target_key == album.id else album.id,
+                )
         else:
             try:
                 self._gphotos.add_to_album(mapping.gp_album_id, media_keys)
             except GPhotosError as exc:
-                if "404" not in str(exc) and "not found" not in str(exc).lower():
-                    raise
-                # The Google Photos album was deleted remotely; drop the stale
-                # mapping and membership so the album is recreated cleanly.
-                self._albums.forget(album.id)
-                return False
+                self._albums.set_error(target_key, str(exc))
+                raise
             self._albums.bump(target_key, len(media_keys))
 
         for asset_id, _ in batch:

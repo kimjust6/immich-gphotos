@@ -185,7 +185,7 @@ def test_unmatched_albums_and_remap(rig, monkeypatch):
     assert gphotos.albums["album-Album alb-1"] == ["key-a", "key-b"]
 
 
-def test_missing_remote_album_404_forgets_mapping_and_recreates_with_all_assets(rig, monkeypatch):
+def test_404_on_add_to_album_does_not_forget_or_duplicate_album(rig, monkeypatch):
     from immich_gphotos.gphotos.protocol import GPhotosError
 
     mirror, assets, albums, immich, gphotos = rig
@@ -198,11 +198,42 @@ def test_missing_remote_album_404_forgets_mapping_and_recreates_with_all_assets(
     def fail_404(album_id, media_keys):
         raise GPhotosError("album update failed: 404 Client Error: Not Found")
 
-    monkeypatch.setattr(gphotos, "add_to_album", fail_404)
-    gphotos.albums.clear()
+    create_calls = []
+    orig_create = gphotos.create_album
 
+    def spy_create(name, media_keys):
+        create_calls.append(name)
+        return orig_create(name, media_keys)
+
+    monkeypatch.setattr(gphotos, "add_to_album", fail_404)
+    monkeypatch.setattr(gphotos, "create_album", spy_create)
+
+    with pytest.raises(GPhotosError):
+        mirror.sync_once()
+
+    assert create_calls == []
+    assert albums.mapping("alb-1") is not None
+
+
+def test_reuses_existing_album_mapping_with_same_name_instead_of_creating_duplicate(rig, monkeypatch):
+    mirror, assets, albums, immich, gphotos = rig
+    albums.put("old-alb", "gp-existing", "Album alb-1", item_count=1)
+    gphotos.albums["gp-existing"] = ["key-old"]
+
+    create_calls = []
+    orig_create = gphotos.create_album
+
+    def spy_create(name, media_keys):
+        create_calls.append(name)
+        return orig_create(name, media_keys)
+
+    monkeypatch.setattr(gphotos, "create_album", spy_create)
+
+    sync(assets, "a", "key-a")
+    sync(assets, "b", "key-b")
     result = mirror.sync_once()
 
+    assert create_calls == []
     assert result.added == 2
-    assert gphotos.albums["album-Album alb-1"] == ["key-a", "key-b"]
-    assert albums.mapping("alb-1") is not None
+    assert gphotos.albums["gp-existing"] == ["key-old", "key-a", "key-b"]
+    assert albums.mapping("alb-1").gp_album_id == "gp-existing"

@@ -51,18 +51,27 @@ def dashboard(request: Request):
     renamed_albums = []
     orphaned_albums = []
     immich_albums = []
+    album_mappings = services.albums.all_mappings()
     if services.album_mirror is not None:
         try:
             renamed_albums = services.album_mirror.renamed_albums()
             orphaned_albums, immich_albums = services.album_mirror.unmatched_albums()
         except Exception as exc:  # dashboard must never 500
             services.events.add("warn", f"could not check album status: {exc}")
+    immich_album_ids = {a.id for a in immich_albums}
+    if not immich_album_ids and services.immich is not None:
+        try:
+            immich_album_ids = {a.id for a in services.immich.list_albums()}
+        except Exception:
+            pass
     return _render(
         "dashboard.html",
         request,
         renamed_albums=renamed_albums,
         orphaned_albums=orphaned_albums,
         immich_albums=immich_albums,
+        album_mappings=album_mappings,
+        immich_album_ids=immich_album_ids,
     )
 
 
@@ -121,6 +130,32 @@ def remap_album_page(
             services.events.add(
                 "info", f"linked Google Photos album from {old_immich_album_id} to {new_name!r}"
             )
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post("/albums/update")
+def update_album_mapping_page(
+    request: Request,
+    immich_album_id: str = Form(...),
+    gp_album_id: str = Form(...),
+    name: str = Form(...),
+):
+    services = request.state.services
+    if gp_album_id.strip() and name.strip() and services.albums.update_mapping(immich_album_id, gp_album_id, name):
+        services.events.add("info", f"updated album mapping {immich_album_id} -> {gp_album_id!r} ({name!r})")
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post("/albums/recreate")
+def recreate_album_page(
+    request: Request,
+    immich_album_id: str = Form(...),
+):
+    services = request.state.services
+    mapping = services.albums.mapping(immich_album_id)
+    base_id = mapping.overflow_of or mapping.immich_album_id if mapping else immich_album_id
+    services.albums.forget(base_id)
+    services.events.add("info", f"cleared album mapping {base_id}; will recreate on next sync")
     return RedirectResponse("/", status_code=303)
 
 

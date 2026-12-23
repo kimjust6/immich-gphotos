@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS album_map (
   gp_album_id     TEXT NOT NULL,
   name            TEXT NOT NULL,
   item_count      INTEGER NOT NULL DEFAULT 0,
-  overflow_of     TEXT
+  overflow_of     TEXT,
+  last_error      TEXT
 );
 CREATE TABLE IF NOT EXISTS album_member (
   immich_album_id TEXT NOT NULL,
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS event (
 COLUMN_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("asset", "bandwidth_deferred_at", "ALTER TABLE asset ADD COLUMN bandwidth_deferred_at TEXT"),
     ("asset", "taken_at", "ALTER TABLE asset ADD COLUMN taken_at TEXT"),
+    ("album_map", "last_error", "ALTER TABLE album_map ADD COLUMN last_error TEXT"),
 )
 
 

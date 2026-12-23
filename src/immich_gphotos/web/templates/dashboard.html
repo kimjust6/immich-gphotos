@@ -28,19 +28,6 @@
     <ul class="checks" id="readiness-list"></ul>
   </section>
 
-  <div class="grid grid--7-5">
-    <section class="panel" aria-labelledby="activity-heading">
-      <h2 id="activity-heading">Recent activity</h2>
-      <ol class="feed" id="activity">
-        <li class="feed__empty">Nothing yet. Events appear here as assets move.</li>
-      </ol>
-    </section>
-    <aside class="panel" aria-labelledby="bytes-heading">
-      <h2 id="bytes-heading">Byte resolution</h2>
-      <p id="direct-reads-status">—</p>
-    </aside>
-  </div>
-
   <section class="panel">
     <h2>Albums to rename in Google Photos</h2>
     <table class="table">
@@ -99,6 +86,72 @@
             <div class="empty">
               <p>No unmatched Google Photos albums.</p>
               <p class="field__hint">Tracked Google Photos albums whose Immich album was removed or replaced appear here so you can link them to an Immich album.</p>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <div class="grid grid--7-5">
+    <section class="panel" aria-labelledby="activity-heading">
+      <h2 id="activity-heading">Recent activity</h2>
+      <ol class="feed" id="activity">
+        <li class="feed__empty">Nothing yet. Events appear here as assets move.</li>
+      </ol>
+    </section>
+    <aside class="panel" aria-labelledby="bytes-heading">
+      <h2 id="bytes-heading">Byte resolution</h2>
+      <p id="direct-reads-status">—</p>
+    </aside>
+  </div>
+
+  <section class="panel">
+    <h2>Tracked Google Photos albums</h2>
+    <table class="table">
+      <thead><tr><th>Status</th><th>Album name</th><th>Google Photos ID</th><th>Items</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for m in album_mappings %}
+        {% set base_id = m.overflow_of or m.immich_album_id %}
+        {% set missing_immich = immich_album_ids and (base_id not in immich_album_ids) %}
+        <tr>
+          <td>
+            {% if m.last_error %}
+            <span class="pill pill--danger" title="{{ m.last_error }}">Missing / Error</span>
+            {% elif missing_immich %}
+            <span class="pill pill--warn">Missing in Immich</span>
+            {% else %}
+            <span class="pill pill--ok">Synced</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="post" action="/albums/update" id="upd-{{ loop.index }}">
+              <input type="hidden" name="immich_album_id" value="{{ m.immich_album_id }}">
+              <input class="input" type="text" name="name" value="{{ m.name }}" aria-label="Album name">
+            </form>
+            {% if m.last_error %}
+            <p class="field__hint">{{ m.last_error }}</p>
+            {% endif %}
+          </td>
+          <td>
+            <input class="input" type="text" name="gp_album_id" value="{{ m.gp_album_id }}" form="upd-{{ loop.index }}" aria-label="Google Photos ID">
+          </td>
+          <td class="num">{{ m.item_count }}</td>
+          <td>
+            <button type="submit" form="upd-{{ loop.index }}" class="btn btn--quiet btn--sm">Save</button>
+            <form method="post" action="/albums/recreate" style="display:inline;">
+              <input type="hidden" name="immich_album_id" value="{{ m.immich_album_id }}">
+              <button type="submit" class="btn btn--ghost btn--sm">Recreate</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5">
+            <div class="empty">
+              <p>No tracked Google Photos albums yet.</p>
+              <p class="field__hint">Synced albums appear here so you can inspect, update, or recreate them.</p>
             </div>
           </td>
         </tr>

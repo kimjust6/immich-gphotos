@@ -9,6 +9,18 @@ class AlbumMapping:
     name: str
     item_count: int
     overflow_of: str | None
+    last_error: str | None = None
+
+
+def _row_to_mapping(row: sqlite3.Row) -> AlbumMapping:
+    return AlbumMapping(
+        immich_album_id=row["immich_album_id"],
+        gp_album_id=row["gp_album_id"],
+        name=row["name"],
+        item_count=row["item_count"],
+        overflow_of=row["overflow_of"],
+        last_error=row["last_error"],
+    )
 
 
 def _overflow_depth(mapping: AlbumMapping) -> int:
@@ -31,15 +43,15 @@ class AlbumRepo:
     def mapping(self, key: str) -> AlbumMapping | None:
         with self._conn.lock:
             row = self._conn.execute("SELECT * FROM album_map WHERE immich_album_id = ?", (key,)).fetchone()
-        if not row:
-            return None
-        return AlbumMapping(
-            immich_album_id=row["immich_album_id"],
-            gp_album_id=row["gp_album_id"],
-            name=row["name"],
-            item_count=row["item_count"],
-            overflow_of=row["overflow_of"],
-        )
+        return _row_to_mapping(row) if row else None
+
+    def mapping_by_name(self, name: str) -> AlbumMapping | None:
+        with self._conn.lock:
+            row = self._conn.execute(
+                "SELECT * FROM album_map WHERE name = ? ORDER BY item_count DESC LIMIT 1",
+                (name,),
+            ).fetchone()
+        return _row_to_mapping(row) if row else None
 
     def chain(self, immich_album_id: str) -> list[AlbumMapping]:
         with self._conn.lock:
@@ -47,16 +59,7 @@ class AlbumRepo:
                 "SELECT * FROM album_map WHERE immich_album_id = ? OR overflow_of = ?",
                 (immich_album_id, immich_album_id),
             ).fetchall()
-        mappings = [
-            AlbumMapping(
-                immich_album_id=r["immich_album_id"],
-                gp_album_id=r["gp_album_id"],
-                name=r["name"],
-                item_count=r["item_count"],
-                overflow_of=r["overflow_of"],
-            )
-            for r in rows
-        ]
+        mappings = [_row_to_mapping(r) for r in rows]
         # Sort numerically by overflow depth, not lexicographically by key text:
         # "alb-1#10" must sort after "alb-1#2", which a plain ORDER BY / string
         # sort would get wrong. The base row (no "#") always sorts first.
@@ -72,31 +75,38 @@ class AlbumRepo:
     ) -> None:
         with self._conn.lock:
             self._conn.execute(
-                "INSERT INTO album_map (immich_album_id, gp_album_id, name, item_count, overflow_of)"
-                " VALUES (?,?,?,?,?) ON CONFLICT(immich_album_id) DO UPDATE SET"
-                " gp_album_id = excluded.gp_album_id, name = excluded.name",
+                "INSERT INTO album_map (immich_album_id, gp_album_id, name, item_count, overflow_of, last_error)"
+                " VALUES (?,?,?,?,?,NULL) ON CONFLICT(immich_album_id) DO UPDATE SET"
+                " gp_album_id = excluded.gp_album_id, name = excluded.name, last_error = NULL",
                 (key, gp_album_id, name, item_count, overflow_of),
             )
 
     def bump(self, key: str, n: int) -> None:
         with self._conn.lock:
             self._conn.execute(
-                "UPDATE album_map SET item_count = item_count + ? WHERE immich_album_id = ?", (n, key)
+                "UPDATE album_map SET item_count = item_count + ?, last_error = NULL WHERE immich_album_id = ?",
+                (n, key),
             )
+
+    def set_error(self, key: str, error: str | None) -> None:
+        with self._conn.lock:
+            self._conn.execute(
+                "UPDATE album_map SET last_error = ? WHERE immich_album_id = ?",
+                (error[:500] if error else None, key),
+            )
+
+    def update_mapping(self, key: str, gp_album_id: str, name: str) -> bool:
+        with self._conn.lock:
+            cur = self._conn.execute(
+                "UPDATE album_map SET gp_album_id = ?, name = ?, last_error = NULL WHERE immich_album_id = ?",
+                (gp_album_id.strip(), name.strip(), key),
+            )
+            return cur.rowcount > 0
 
     def all_mappings(self) -> list[AlbumMapping]:
         with self._conn.lock:
             rows = self._conn.execute("SELECT * FROM album_map ORDER BY name ASC").fetchall()
-        return [
-            AlbumMapping(
-                immich_album_id=r["immich_album_id"],
-                gp_album_id=r["gp_album_id"],
-                name=r["name"],
-                item_count=r["item_count"],
-                overflow_of=r["overflow_of"],
-            )
-            for r in rows
-        ]
+        return [_row_to_mapping(r) for r in rows]
 
     def remap(self, old_key: str, new_immich_album_id: str, new_name: str) -> bool:
         """Reassign a tracked Google Photos album to a different Immich album."""
