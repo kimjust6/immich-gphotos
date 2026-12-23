@@ -17,36 +17,6 @@
     </tbody>
   </table>
 </div>
-<section class="panel">
-  <h2>Albums to rename in Google Photos</h2>
-  <table class="table">
-    <thead><tr><th>Current name (Google Photos)</th><th>New name (Immich)</th><th>Action</th></tr></thead>
-    <tbody>
-      {% for r in renamed_albums %}
-      <tr>
-        <td>{{ r.current_name }}</td>
-        <td>{{ r.expected_name }}</td>
-        <td>
-          <form method="post" action="/failures/albums/ack">
-            <input type="hidden" name="immich_album_id" value="{{ r.immich_album_id }}">
-            <input type="hidden" name="expected_name" value="{{ r.expected_name }}">
-            <button type="submit" class="btn btn--quiet">Mark renamed</button>
-          </form>
-        </td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="3">
-          <div class="empty">
-            <p>All synced albums match their Immich names.</p>
-            <p class="field__hint">Google Photos does not expose an album rename or lookup API, so renamed albums continue syncing to the existing Google Photos album and are listed here until you rename them manually and click Mark renamed.</p>
-          </div>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
 <script>
 document.addEventListener("DOMContentLoaded", () => {
   function cell(text, className) {

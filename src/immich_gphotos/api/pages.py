@@ -47,19 +47,28 @@ def login_page(request: Request):
 
 @router.get("/")
 def dashboard(request: Request):
-    return _render("dashboard.html", request)
+    services = request.state.services
+    renamed_albums = []
+    orphaned_albums = []
+    immich_albums = []
+    if services.album_mirror is not None:
+        try:
+            renamed_albums = services.album_mirror.renamed_albums()
+            orphaned_albums, immich_albums = services.album_mirror.unmatched_albums()
+        except Exception as exc:  # dashboard must never 500
+            services.events.add("warn", f"could not check album status: {exc}")
+    return _render(
+        "dashboard.html",
+        request,
+        renamed_albums=renamed_albums,
+        orphaned_albums=orphaned_albums,
+        immich_albums=immich_albums,
+    )
 
 
 @router.get("/failures")
 def failures_page(request: Request):
-    services = request.state.services
-    renamed_albums = []
-    if services.album_mirror is not None:
-        try:
-            renamed_albums = services.album_mirror.renamed_albums()
-        except Exception as exc:  # failures page must never 500
-            services.events.add("warn", f"could not check renamed albums: {exc}")
-    return _render("failures.html", request, renamed_albums=renamed_albums)
+    return _render("failures.html", request)
 
 
 @router.get("/settings")
@@ -78,24 +87,15 @@ def diagnostics_page(request: Request):
             workflow_logs = services.immich.workflow_logs(services.workflow_id)
         except Exception as exc:  # diagnostics must never 500
             services.events.add("warn", f"could not read workflow logs: {exc}")
-    orphaned_albums = []
-    immich_albums = []
-    if services.album_mirror is not None:
-        try:
-            orphaned_albums, immich_albums = services.album_mirror.unmatched_albums()
-        except Exception as exc:  # diagnostics must never 500
-            services.events.add("warn", f"could not check unmatched albums: {exc}")
     return _render(
         "diagnostics.html",
         request,
         events=services.events.recent(100),
         workflow_logs=workflow_logs,
-        orphaned_albums=orphaned_albums,
-        immich_albums=immich_albums,
     )
 
 
-@router.post("/failures/albums/ack")
+@router.post("/albums/ack")
 def ack_renamed_album(
     request: Request,
     immich_album_id: str = Form(...),
@@ -104,10 +104,10 @@ def ack_renamed_album(
     services = request.state.services
     if services.albums.rename(immich_album_id, expected_name):
         services.events.add("info", f"marked album {immich_album_id} as renamed to {expected_name!r}")
-    return RedirectResponse("/failures", status_code=303)
+    return RedirectResponse("/", status_code=303)
 
 
-@router.post("/diagnostics/albums/remap")
+@router.post("/albums/remap")
 def remap_album_page(
     request: Request,
     old_immich_album_id: str = Form(...),
@@ -121,7 +121,7 @@ def remap_album_page(
             services.events.add(
                 "info", f"linked Google Photos album from {old_immich_album_id} to {new_name!r}"
             )
-    return RedirectResponse("/diagnostics", status_code=303)
+    return RedirectResponse("/", status_code=303)
 
 
 @router.get("/wizard")
