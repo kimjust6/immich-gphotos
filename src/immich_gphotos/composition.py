@@ -229,6 +229,7 @@ def rebuild_runtime(
     services.settings = settings
     services.runtime = runtime
     services.backfill = backfill
+    services.album_mirror = loops._album_mirror
     if services.loops_handle is not None:
         services.loops_handle.replace(loops)
 

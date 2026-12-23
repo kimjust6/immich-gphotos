@@ -256,6 +256,7 @@ def build_account_services(
         settings=settings,
         webhook_secret=str(secret),
         backfill=backfill,
+        album_mirror=loops._album_mirror,
         wizard=Wizard(),
         immich=immich,
         gphotos=gphotos,

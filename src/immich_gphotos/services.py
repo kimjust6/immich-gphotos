@@ -30,6 +30,7 @@ class Services:
     webhook_secret: str
     webhook_header: str = "X-IGP-Secret"
     backfill: Any = None
+    album_mirror: Any = None
     wizard: Any = None
     immich: Any = None  # ImmichClient, for the diagnostics page and the wizard/settings live swap
     gphotos: Any = None  # GooglePhotosClient, held only so the live swap can rebuild around it
