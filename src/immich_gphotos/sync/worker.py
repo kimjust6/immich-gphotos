@@ -120,7 +120,6 @@ class Worker:
         *,
         transfer_allowed: bool = True,
         album_allowlist_ids: frozenset[str] | None = None,
-        albums_only: bool = False,
     ) -> WorkerResult:
         """Process one asset.
 
@@ -152,7 +151,7 @@ class Worker:
         # are exactly the paths that must keep it.
         retain_prepaid = False
         try:
-            reason = check_eligibility(asset, self._filters, album_allowlist_ids, albums_only=albums_only)
+            reason = check_eligibility(asset, self._filters, album_allowlist_ids)
             if reason is not None:
                 self._assets.mark_ineligible(asset.immich_id, reason)
                 return WorkerResult(AssetState.INELIGIBLE, reason=reason)

@@ -130,18 +130,14 @@ class BackfillJob:
                 if self._assets.upsert_pending(asset, Priority.BACKFILL):
                     enqueued += 1
             if result.next_page is None:
-                albums_to_walk = (
-                    self._immich.list_albums()
-                    if self._settings.albums_only
-                    else self._immich.list_shared_albums()
-                )
-                album_queue = [album.id for album in albums_to_walk]
-                if album_queue:
-                    self._cursors.set(
-                        BACKFILL_CURSOR,
-                        json.dumps({"phase": "albums", "queue": album_queue, "index": 0}),
-                    )
-                    continue
+                if self._settings.shared_albums_enabled:
+                    album_queue = [album.id for album in self._immich.list_shared_albums()]
+                    if album_queue:
+                        self._cursors.set(
+                            BACKFILL_CURSOR,
+                            json.dumps({"phase": "albums", "queue": album_queue, "index": 0}),
+                        )
+                        continue
                 if self._settings.partners_enabled:
                     queue = [
                         [partner.id, bucket]

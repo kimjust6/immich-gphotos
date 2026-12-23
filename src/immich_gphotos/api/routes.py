@@ -47,7 +47,7 @@ DELETIONS_ENABLE_PHRASE = "ENABLE DELETIONS"
 class SettingsPatch(BaseModel):
     quality: Quality | None = None
     albums_enabled: bool | None = None
-    albums_only: bool | None = None
+    shared_albums_enabled: bool | None = None
     partners_enabled: bool | None = None
     deletions_enabled: bool | None = None
     confirm_deletions: str | None = None
@@ -235,7 +235,7 @@ def _settings_view(services: Services) -> dict:
     return {
         "quality": services.settings.quality,
         "albums_enabled": services.settings.albums_enabled,
-        "albums_only": services.settings.albums_only,
+        "shared_albums_enabled": services.settings.shared_albums_enabled,
         "partners_enabled": services.settings.partners_enabled,
         "deletions_enabled": services.settings.deletions_enabled,
         "worker_threads": services.settings.worker_threads,

@@ -64,7 +64,7 @@ _QUALITIES = frozenset(get_args(Quality))
 _SETTINGS_KEYS = (
     "quality",
     "albums_enabled",
-    "albums_only",
+    "shared_albums_enabled",
     "partners_enabled",
     "deletions_enabled",
     "worker_threads",
@@ -85,7 +85,7 @@ def _validated(key: str, value: object) -> object | None:
     """
     if key == "quality":
         return value if isinstance(value, str) and value in _QUALITIES else None
-    if key in ("albums_enabled", "albums_only", "partners_enabled", "deletions_enabled"):
+    if key in ("albums_enabled", "shared_albums_enabled", "partners_enabled", "deletions_enabled"):
         return value if isinstance(value, bool) else None
     if key == "worker_threads":
         if (

@@ -27,8 +27,6 @@ def check_eligibility(
     asset: Asset,
     filters: Filters,
     album_allowlist_ids: frozenset[str] | None = None,
-    *,
-    albums_only: bool = False,
 ) -> str | None:
     """Return None if the asset should be synced, else a stable reason string.
 
@@ -74,7 +72,7 @@ def check_eligibility(
             return "raw"
     if filters.excluded_tags and set(asset.tags) & filters.excluded_tags:
         return "tag_excluded"
-    if (filters.album_allowlist or albums_only) and asset.immich_id not in (
+    if filters.album_allowlist and asset.immich_id not in (
         album_allowlist_ids or frozenset()
     ):
         return ALBUM_EXCLUDED_REASON

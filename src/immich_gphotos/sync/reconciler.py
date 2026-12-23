@@ -88,20 +88,16 @@ class Reconciler:
                     f" followed by next_page {page}"
                 )
 
-        albums_to_walk = (
-            self._immich.list_albums()
-            if self._settings.albums_only
-            else self._immich.list_shared_albums()
-        )
-        for album in albums_to_walk:
-            album_scanned, album_enqueued = enqueue_asset_ids(
-                self._immich,
-                self._assets,
-                self._immich.album_asset_ids(album.id),
-                Priority.RECONCILE,
-            )
-            scanned += album_scanned
-            enqueued += album_enqueued
+        if self._settings.shared_albums_enabled:
+            for album in self._immich.list_shared_albums():
+                album_scanned, album_enqueued = enqueue_asset_ids(
+                    self._immich,
+                    self._assets,
+                    self._immich.album_asset_ids(album.id),
+                    Priority.RECONCILE,
+                )
+                scanned += album_scanned
+                enqueued += album_enqueued
 
         if self._settings.partners_enabled:
             for partner in self._immich.list_partners():

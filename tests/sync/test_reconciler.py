@@ -244,13 +244,13 @@ def test_reconciler_excludes_in_timeline_partners_when_disabled(rig):
     assert assets.get("p2-a1") is None
 
 
-def test_reconciler_discovers_shared_album_assets_when_albums_only_enabled(rig):
+def test_reconciler_discovers_shared_album_assets_when_enabled(rig):
     assets, cursors, clock = rig
     immich = FakeImmichClient(
         shared_albums={"shared-alb": ["shared-a1"]},
         partner_assets={"shared-a1": asset("shared-a1")},
     )
-    reconciler = Reconciler(immich, assets, cursors, Settings(albums_only=True), clock)
+    reconciler = Reconciler(immich, assets, cursors, Settings(shared_albums_enabled=True), clock)
     reconciler.run_once()
     clock.advance(timedelta(minutes=20))
     result = reconciler.run_once()
@@ -260,18 +260,18 @@ def test_reconciler_discovers_shared_album_assets_when_albums_only_enabled(rig):
     assert assets.get("shared-a1").priority is Priority.RECONCILE
 
 
-def test_reconciler_discovers_shared_album_assets_when_albums_only_disabled(rig):
+def test_reconciler_skips_shared_album_assets_when_disabled(rig):
     assets, cursors, clock = rig
     immich = FakeImmichClient(
         assets=[asset("own-1")],
         shared_albums={"shared-alb": ["shared-a1"]},
         partner_assets={"shared-a1": asset("shared-a1")},
     )
-    reconciler = Reconciler(immich, assets, cursors, Settings(albums_only=False), clock)
+    reconciler = Reconciler(immich, assets, cursors, Settings(shared_albums_enabled=False), clock)
     reconciler.run_once()
     clock.advance(timedelta(minutes=20))
     result = reconciler.run_once()
 
-    assert result.enqueued == 2
+    assert result.enqueued == 1
     assert assets.get("own-1") is not None
-    assert assets.get("shared-a1") is not None
+    assert assets.get("shared-a1") is None
