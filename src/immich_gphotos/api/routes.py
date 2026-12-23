@@ -153,6 +153,76 @@ def retry(asset_id: str, request: Request) -> dict:
     return {"retrying": asset_id}
 
 
+class AlbumRenameAck(BaseModel):
+    immich_album_id: str
+    name: str
+
+
+@router.get("/albums/renames")
+def album_renames(request: Request) -> list[dict]:
+    services: Services = request.state.services
+    if services.album_mirror is None:
+        return []
+    return [
+        {
+            "immich_album_id": r.immich_album_id,
+            "gp_album_id": r.gp_album_id,
+            "current_name": r.current_name,
+            "expected_name": r.expected_name,
+        }
+        for r in services.album_mirror.renamed_albums()
+    ]
+
+
+@router.post("/albums/renames/ack")
+def ack_album_rename(body: AlbumRenameAck, request: Request) -> dict:
+    services: Services = request.state.services
+    if not services.albums.rename(body.immich_album_id, body.name):
+        raise HTTPException(status_code=404, detail="no album mapping with that id")
+    services.events.add("info", f"marked album {body.immich_album_id} as renamed to {body.name!r}")
+    return {"acknowledged": body.immich_album_id, "name": body.name}
+
+
+class AlbumRemapBody(BaseModel):
+    old_immich_album_id: str
+    new_immich_album_id: str
+
+
+@router.get("/albums/unmatched")
+def unmatched_albums(request: Request) -> dict:
+    services: Services = request.state.services
+    if services.album_mirror is None:
+        return {"orphaned": [], "immich_albums": []}
+    orphaned, immich_albums = services.album_mirror.unmatched_albums()
+    return {
+        "orphaned": [
+            {
+                "immich_album_id": m.immich_album_id,
+                "gp_album_id": m.gp_album_id,
+                "name": m.name,
+                "item_count": m.item_count,
+            }
+            for m in orphaned
+        ],
+        "immich_albums": [{"id": a.id, "name": a.name} for a in immich_albums],
+    }
+
+
+@router.post("/albums/remap")
+def remap_album(body: AlbumRemapBody, request: Request) -> dict:
+    services: Services = request.state.services
+    if services.immich is None:
+        raise HTTPException(status_code=503, detail="immich client not configured")
+    albums_by_id = {a.id: a.name for a in services.immich.list_albums()}
+    new_name = albums_by_id.get(body.new_immich_album_id)
+    if new_name is None:
+        raise HTTPException(status_code=404, detail="no immich album with that id")
+    if not services.albums.remap(body.old_immich_album_id, body.new_immich_album_id, new_name):
+        raise HTTPException(status_code=404, detail="no album mapping with that id")
+    services.events.add("info", f"linked Google Photos album from {body.old_immich_album_id} to {new_name!r}")
+    return {"remapped": body.old_immich_album_id, "to": body.new_immich_album_id, "name": new_name}
+
+
 def _settings_view(services: Services) -> dict:
     """The one true shape of "settings" as reported to a client: read off the
     live `Settings`, which already carries both the account half (quality,

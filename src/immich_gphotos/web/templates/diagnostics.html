@@ -5,6 +5,70 @@
 <h1>Diagnostics &mdash; {{ current_account.label }}</h1>
 {% set level_tone = {"error": "danger", "warn": "warn", "info": "ok"} %}
 <section class="panel">
+  <h2>Albums to rename in Google Photos</h2>
+  <table class="table">
+    <thead><tr><th>Current name (Google Photos)</th><th>New name (Immich)</th><th>Action</th></tr></thead>
+    <tbody>
+      {% for r in renamed_albums %}
+      <tr>
+        <td>{{ r.current_name }}</td>
+        <td>{{ r.expected_name }}</td>
+        <td>
+          <form method="post" action="/diagnostics/albums/ack">
+            <input type="hidden" name="immich_album_id" value="{{ r.immich_album_id }}">
+            <input type="hidden" name="expected_name" value="{{ r.expected_name }}">
+            <button type="submit" class="btn btn--quiet">Mark renamed</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="3">
+          <div class="empty">
+            <p>All synced albums match their Immich names.</p>
+            <p class="field__hint">Google Photos does not expose an album rename or lookup API, so renamed albums continue syncing to the existing Google Photos album and are listed here until you rename them manually and click Mark renamed.</p>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="panel">
+  <h2>Unmatched Google Photos albums</h2>
+  <table class="table">
+    <thead><tr><th>Google Photos album</th><th>Items</th><th>Sync with Immich album</th></tr></thead>
+    <tbody>
+      {% for m in orphaned_albums %}
+      <tr>
+        <td>{{ m.name }}</td>
+        <td class="num">{{ m.item_count }}</td>
+        <td>
+          <form method="post" action="/diagnostics/albums/remap">
+            <input type="hidden" name="old_immich_album_id" value="{{ m.immich_album_id }}">
+            <select name="new_immich_album_id">
+              {% for a in immich_albums %}
+              <option value="{{ a.id }}">{{ a.name }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn btn--quiet">Link album</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="3">
+          <div class="empty">
+            <p>No unmatched Google Photos albums.</p>
+            <p class="field__hint">Tracked Google Photos albums whose Immich album was removed or replaced appear here so you can link them to an Immich album.</p>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="panel">
   <h2>Recent events</h2>
   <table class="table">
     <thead><tr><th>Time</th><th>Level</th><th>Message</th></tr></thead>

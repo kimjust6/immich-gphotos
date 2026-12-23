@@ -125,3 +125,84 @@ def test_chain_orders_overflow_albums_numerically_past_depth_nine(rig):
 
     assert [m.immich_album_id for m in chain] == ["alb-1"] + [f"alb-1#{n}" for n in range(2, 12)]
     assert chain[-1].immich_album_id == "alb-1#11"
+
+
+def test_renamed_albums_keeps_syncing_and_clears_on_ack(rig, monkeypatch):
+    from immich_gphotos.immich.protocol import ImmichAlbum
+
+    mirror, assets, albums, immich, gphotos = rig
+    sync(assets, "a", "key-a")
+    mirror.sync_once()
+    albums.put("alb-1#2", "gp-2", "Album alb-1 (2)", overflow_of="alb-1")
+
+    assert mirror.renamed_albums() == []
+
+    monkeypatch.setattr(
+        immich,
+        "list_albums",
+        lambda: [ImmichAlbum(id="alb-1", name="Renamed Album", asset_count=2)],
+    )
+    renames = mirror.renamed_albums()
+    assert [(r.immich_album_id, r.current_name, r.expected_name) for r in renames] == [
+        ("alb-1", "Album alb-1", "Renamed Album"),
+        ("alb-1#2", "Album alb-1 (2)", "Renamed Album (2)"),
+    ]
+
+    # New assets still sync to the existing Google Photos album despite the name mismatch.
+    sync(assets, "b", "key-b")
+    result = mirror.sync_once()
+    assert result.added == 1
+    assert gphotos.albums["album-Album alb-1"] == ["key-a", "key-b"]
+
+    assert albums.rename("alb-1", "Renamed Album") is True
+    assert albums.rename("alb-1#2", "Renamed Album (2)") is True
+    assert mirror.renamed_albums() == []
+
+
+def test_unmatched_albums_and_remap(rig, monkeypatch):
+    from immich_gphotos.immich.protocol import ImmichAlbum
+
+    mirror, assets, albums, immich, gphotos = rig
+    sync(assets, "a", "key-a")
+    mirror.sync_once()
+
+    monkeypatch.setattr(
+        immich,
+        "list_albums",
+        lambda: [ImmichAlbum(id="alb-new", name="New Immich Album", asset_count=1)],
+    )
+    orphaned, choices = mirror.unmatched_albums()
+    assert [m.immich_album_id for m in orphaned] == ["alb-1"]
+    assert [a.id for a in choices] == ["alb-new"]
+
+    assert albums.remap("alb-1", "alb-new", "New Immich Album") is True
+    orphaned_after, _ = mirror.unmatched_albums()
+    assert orphaned_after == []
+
+    sync(assets, "b", "key-b")
+    immich.albums["alb-new"] = ["a", "b"]
+    mirror.sync_once()
+    assert gphotos.albums["album-Album alb-1"] == ["key-a", "key-b"]
+
+
+def test_missing_remote_album_404_forgets_mapping_and_recreates_with_all_assets(rig, monkeypatch):
+    from immich_gphotos.gphotos.protocol import GPhotosError
+
+    mirror, assets, albums, immich, gphotos = rig
+    sync(assets, "a", "key-a")
+    mirror.sync_once()
+
+    sync(assets, "b", "key-b")
+    immich.albums["alb-1"] = ["a", "b"]
+
+    def fail_404(album_id, media_keys):
+        raise GPhotosError("album update failed: 404 Client Error: Not Found")
+
+    monkeypatch.setattr(gphotos, "add_to_album", fail_404)
+    gphotos.albums.clear()
+
+    result = mirror.sync_once()
+
+    assert result.added == 2
+    assert gphotos.albums["album-Album alb-1"] == ["key-a", "key-b"]
+    assert albums.mapping("alb-1") is not None
