@@ -190,11 +190,15 @@ def test_retrying_a_non_quarantined_asset_is_404_and_leaves_it_unchanged(rig):
 
 def test_settings_roundtrip(rig):
     http, _, _ = rig
-    response = http.put("/api/settings", json={"quality": "saver", "albums_enabled": False})
+    response = http.put(
+        "/api/settings",
+        json={"quality": "saver", "albums_enabled": False, "partners_enabled": False},
+    )
     assert response.status_code == 200
     body = http.get("/api/settings").json()
     assert body["quality"] == "saver"
     assert body["albums_enabled"] is False
+    assert body["partners_enabled"] is False
 
 
 def test_settings_reject_an_unknown_quality(rig):

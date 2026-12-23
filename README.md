@@ -79,7 +79,7 @@ New photos start flowing immediately. The backfill works through your existing l
 Create it in Immich under **Account Settings → API Keys**. It needs:
 
 ```
-asset.read   asset.download   album.read   album.create   albumAsset.create
+asset.read   asset.download   album.read   album.create   albumAsset.create   partner.read   timeline.read
 ```
 
 …plus these for real-time mode on Immich 3.0+:

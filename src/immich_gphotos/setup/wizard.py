@@ -13,6 +13,8 @@ CORE_PERMISSIONS = frozenset(
         "album.read",
         "album.create",
         "albumAsset.create",
+        "partner.read",
+        "timeline.read",
     }
 )
 

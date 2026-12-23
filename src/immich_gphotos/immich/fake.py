@@ -1,7 +1,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from immich_gphotos.immich.protocol import AssetPage, ImmichAlbum
+from immich_gphotos.immich.protocol import AssetPage, ImmichAlbum, ImmichError, ImmichPartner
 from immich_gphotos.models import Asset
 
 
@@ -17,6 +17,9 @@ class FakeImmichClient:
         version: tuple[int, int, int] = (3, 2, 2),
         method_keys: set[str] | None = None,
         taken_at: dict[str, str] | None = None,
+        partners: list[ImmichPartner] | None = None,
+        partner_buckets: dict[str, dict[str, list[str]]] | None = None,
+        partner_assets: dict[str, Asset] | None = None,
     ) -> None:
         self.assets = assets or []
         self.contents = contents or {}
@@ -29,8 +32,12 @@ class FakeImmichClient:
         self.deleted_workflows: list[str] = []
         self.searches: list[dict] = []
         self.taken_at = taken_at or {}
+        self.partners = partners or []
+        self.partner_buckets = partner_buckets or {}
+        self.partner_assets = partner_assets or {}
         self.album_asset_ids_calls: list[str] = []
         self.taken_at_calls: list[str] = []
+        self.get_asset_calls: list[str] = []
 
     def server_version(self) -> tuple[int, int, int]:
         return self.version
@@ -58,6 +65,15 @@ class FakeImmichClient:
         has_more = len(pool) > start + size
         return AssetPage(assets=window, next_page=page + 1 if has_more else None)
 
+    def get_asset(self, asset_id: str) -> Asset:
+        self.get_asset_calls.append(asset_id)
+        if asset_id in self.partner_assets:
+            return self.partner_assets[asset_id]
+        for a in self.assets:
+            if a.immich_id == asset_id:
+                return a
+        raise ImmichError(f"asset {asset_id} not found", 404)
+
     def download_original(self, asset_id: str, dest: Path) -> None:
         self.downloads.append(asset_id)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +89,15 @@ class FakeImmichClient:
     def album_asset_ids(self, album_id: str) -> list[str]:
         self.album_asset_ids_calls.append(album_id)
         return list(self.albums.get(album_id, []))
+
+    def list_partners(self) -> list[ImmichPartner]:
+        return list(self.partners)
+
+    def list_partner_buckets(self, partner_id: str) -> list[str]:
+        return list(self.partner_buckets.get(partner_id, {}).keys())
+
+    def bucket_asset_ids(self, partner_id: str, time_bucket: str) -> list[str]:
+        return list(self.partner_buckets.get(partner_id, {}).get(time_bucket, []))
 
     def create_workflow(self, *, name: str, url: str, header_name: str, header_value: str) -> str:
         self.created_workflows.append({"name": name, "url": url, "header_name": header_name})

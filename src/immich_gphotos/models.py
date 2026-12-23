@@ -84,6 +84,7 @@ class Asset:
     # their own. Optional: a webhook payload or an Immich version that omits
     # the field simply leaves the upload undated, as before.
     taken_at: str | None = None
+    owner_id: str | None = None
 
 
 @dataclass(frozen=True)

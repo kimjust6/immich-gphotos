@@ -6,7 +6,13 @@ from typing import Any
 import httpx
 
 from immich_gphotos.checksum import normalize_checksum
-from immich_gphotos.immich.protocol import AssetPage, ImmichAlbum, ImmichAuthError, ImmichError
+from immich_gphotos.immich.protocol import (
+    AssetPage,
+    ImmichAlbum,
+    ImmichAuthError,
+    ImmichError,
+    ImmichPartner,
+)
 from immich_gphotos.models import Asset
 
 WEBHOOK_METHOD = "immich-plugin-core#webhook"
@@ -32,6 +38,7 @@ def _to_asset(item: dict[str, Any]) -> Asset:
         is_offline=bool(item.get("isOffline", False)),
         is_trashed=bool(item.get("isTrashed", False)),
         tags=tuple(t["name"] for t in item.get("tags") or [] if "name" in t),
+        owner_id=item.get("ownerId"),
     )
 
 
@@ -92,6 +99,9 @@ class HttpImmichClient:
             assets=[_to_asset(i) for i in data.get("items", [])],
             next_page=int(next_page) if next_page else None,
         )
+
+    def get_asset(self, asset_id: str) -> Asset:
+        return _to_asset(self._request("GET", f"/assets/{asset_id}").json())
 
     def download_original(self, asset_id: str, dest: Path) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -167,6 +177,39 @@ class HttpImmichClient:
             # inside a background tick, with nothing to show for it.
             page = next_page if next_page is not None and next_page > page else None
         return ids
+
+    def list_partners(self) -> list[ImmichPartner]:
+        """Partners who share their library with the authenticated user."""
+        data = self._request("GET", "/partners", params={"direction": "shared-with"}).json()
+        return [
+            ImmichPartner(
+                id=p["id"],
+                name=p.get("name", ""),
+                email=p.get("email", ""),
+                in_timeline=bool(p.get("inTimeline", False)),
+            )
+            for p in data
+        ]
+
+    def list_partner_buckets(self, partner_id: str) -> list[str]:
+        """Timeline bucket keys for a partner's shared library."""
+        data = self._request(
+            "GET",
+            "/timeline/buckets",
+            params={"userId": partner_id, "visibility": "timeline"},
+        ).json()
+        return [b["timeBucket"] for b in data if "timeBucket" in b]
+
+    def bucket_asset_ids(self, partner_id: str, time_bucket: str) -> list[str]:
+        """Asset ids in one timeline bucket of a partner's shared library."""
+        data = self._request(
+            "GET",
+            "/timeline/bucket",
+            params={"userId": partner_id, "timeBucket": time_bucket, "visibility": "timeline"},
+        ).json()
+        if isinstance(data, dict):
+            return list(data.get("id") or [])
+        return [item["id"] for item in data if "id" in item]
 
     def create_workflow(self, *, name: str, url: str, header_name: str, header_value: str) -> str:
         body = {

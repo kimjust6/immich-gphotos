@@ -7,6 +7,7 @@ from immich_gphotos.immich.protocol import ImmichClient
 from immich_gphotos.models import Priority
 from immich_gphotos.store.assets import AssetRepo
 from immich_gphotos.store.kv import CursorRepo
+from immich_gphotos.sync.partners import enqueue_partner_bucket, in_timeline_partner_ids
 
 RECONCILE_CURSOR = "reconcile"
 
@@ -61,6 +62,9 @@ class Reconciler:
         updated_after = datetime.fromisoformat(previous) - self._settings.reconcile_overlap
         scanned = enqueued = pages = 0
         page: int | None = 1
+        excluded_owners = (
+            set() if self._settings.partners_enabled else in_timeline_partner_ids(self._immich)
+        )
 
         while page is not None:
             requested_page = page
@@ -72,6 +76,8 @@ class Reconciler:
             )
             pages += 1
             for asset in result.assets:
+                if excluded_owners and asset.owner_id in excluded_owners:
+                    continue
                 scanned += 1
                 if self._assets.upsert_pending(asset, Priority.RECONCILE):
                     enqueued += 1
@@ -81,6 +87,17 @@ class Reconciler:
                     f"reconciler pagination did not advance: page {requested_page} was"
                     f" followed by next_page {page}"
                 )
+
+        if self._settings.partners_enabled:
+            for partner in self._immich.list_partners():
+                if partner.in_timeline:
+                    continue
+                for bucket in self._immich.list_partner_buckets(partner.id):
+                    bucket_scanned, bucket_enqueued = enqueue_partner_bucket(
+                        self._immich, self._assets, partner.id, bucket, Priority.RECONCILE
+                    )
+                    scanned += bucket_scanned
+                    enqueued += bucket_enqueued
 
         self._cursors.set(RECONCILE_CURSOR, started.isoformat())
         return ReconcileResult(scanned=scanned, enqueued=enqueued, pages=pages)

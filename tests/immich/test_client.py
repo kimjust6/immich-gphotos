@@ -281,3 +281,68 @@ def test_asset_taken_at_reads_file_created_at():
 def test_asset_taken_at_is_none_when_immich_has_no_date():
     respx.get(f"{BASE}/api/assets/a1").mock(return_value=httpx.Response(200, json={"id": "a1"}))
     assert client().asset_taken_at("a1") is None
+
+
+@respx.mock
+def test_list_partners():
+    route = respx.get(f"{BASE}/api/partners").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": "p1", "name": "Alice", "email": "alice@example.com", "inTimeline": False},
+                {"id": "p2", "name": "Bob", "email": "bob@example.com", "inTimeline": True},
+            ],
+        )
+    )
+    partners = client().list_partners()
+    assert route.calls.last.request.url.params["direction"] == "shared-with"
+    assert [(p.id, p.name, p.in_timeline) for p in partners] == [
+        ("p1", "Alice", False),
+        ("p2", "Bob", True),
+    ]
+
+
+@respx.mock
+def test_list_partner_buckets_and_bucket_asset_ids():
+    buckets_route = respx.get(f"{BASE}/api/timeline/buckets").mock(
+        return_value=httpx.Response(200, json=[{"timeBucket": "2026-09-01T00:00:00.000Z", "count": 2}])
+    )
+    bucket_route = respx.get(f"{BASE}/api/timeline/bucket").mock(
+        return_value=httpx.Response(200, json={"id": ["a1", "a2"]})
+    )
+    buckets = client().list_partner_buckets("p1")
+    assert buckets == ["2026-09-01T00:00:00.000Z"]
+    assert buckets_route.calls.last.request.url.params["userId"] == "p1"
+
+    ids = client().bucket_asset_ids("p1", "2026-09-01T00:00:00.000Z")
+    assert ids == ["a1", "a2"]
+    assert bucket_route.calls.last.request.url.params["userId"] == "p1"
+    assert bucket_route.calls.last.request.url.params["timeBucket"] == "2026-09-01T00:00:00.000Z"
+
+
+@respx.mock
+def test_get_asset():
+    respx.get(f"{BASE}/api/assets/p-a1").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "p-a1",
+                "ownerId": "p1",
+                "checksum": "qvTGHdzF6KLavt4PO0gs2a6pQ00=",
+                "originalFileName": "PARTNER.JPG",
+                "type": "IMAGE",
+                "updatedAt": "2026-09-17T10:00:00.000Z",
+                "fileCreatedAt": "2026-09-16T08:00:00.000Z",
+                "originalPath": "/data/upload/p-a1.jpg",
+                "visibility": "timeline",
+                "isOffline": False,
+                "isTrashed": False,
+                "tags": [],
+                "exifInfo": {"fileSizeInByte": 1024},
+            },
+        )
+    )
+    asset = client().get_asset("p-a1")
+    assert asset.immich_id == "p-a1"
+    assert asset.owner_id == "p1"
+    assert asset.filename == "PARTNER.JPG"

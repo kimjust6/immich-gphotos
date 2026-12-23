@@ -3,7 +3,7 @@ import pytest
 from immich_gphotos.clock import FakeClock
 from immich_gphotos.config import Settings
 from immich_gphotos.immich.fake import FakeImmichClient
-from immich_gphotos.immich.protocol import AssetPage
+from immich_gphotos.immich.protocol import AssetPage, ImmichPartner
 from immich_gphotos.models import Asset, Outcome, Priority
 from immich_gphotos.store.assets import AssetRepo
 from immich_gphotos.store.db import connect
@@ -115,3 +115,74 @@ def test_pagination_that_does_not_advance_raises_instead_of_looping_forever(tmp_
     with pytest.raises(StalledPaginationError):
         job.run_slice(pages=1)
     assert cursors.get(BACKFILL_CURSOR) == "1"
+
+
+def test_backfill_includes_partner_buckets_when_enabled(tmp_path):
+    clock = FakeClock()
+    conn = connect(tmp_path / "t.db")
+    p_asset = asset("p1-a1")
+    immich = FakeImmichClient(
+        assets=[asset("own-1")],
+        partners=[ImmichPartner(id="p1", name="Alice", email="a@example.com", in_timeline=False)],
+        partner_buckets={"p1": {"2026-09-01T00:00:00.000Z": ["p1-a1"]}},
+        partner_assets={"p1-a1": p_asset},
+    )
+    assets = AssetRepo(conn, clock)
+    job = BackfillJob(immich, assets, CursorRepo(conn), Settings(partners_enabled=True))
+    job.start()
+
+    while not job.run_slice(pages=1).done:
+        pass
+
+    assert assets.get("own-1") is not None
+    assert assets.get("p1-a1") is not None
+    assert assets.get("p1-a1").priority is Priority.BACKFILL
+
+
+def test_backfill_skips_partners_when_disabled(tmp_path):
+    clock = FakeClock()
+    conn = connect(tmp_path / "t.db")
+    own = Asset(
+        immich_id="own-1",
+        checksum="sum-own",
+        filename="own.jpg",
+        type="IMAGE",
+        size_bytes=1,
+        immich_updated_at="2026-09-17T10:00:00Z",
+        original_path=None,
+        visibility="timeline",
+        is_offline=False,
+        is_trashed=False,
+        owner_id="me",
+    )
+    in_tl_partner_asset = Asset(
+        immich_id="p2-a1",
+        checksum="sum-p2",
+        filename="p2.jpg",
+        type="IMAGE",
+        size_bytes=1,
+        immich_updated_at="2026-09-17T10:00:00Z",
+        original_path=None,
+        visibility="timeline",
+        is_offline=False,
+        is_trashed=False,
+        owner_id="p2",
+    )
+    immich = FakeImmichClient(
+        assets=[own, in_tl_partner_asset],
+        partners=[
+            ImmichPartner(id="p1", name="Alice", email="a@example.com", in_timeline=False),
+            ImmichPartner(id="p2", name="Bob", email="b@example.com", in_timeline=True),
+        ],
+        partner_buckets={"p1": {"2026-09-01T00:00:00.000Z": ["p1-a1"]}},
+        partner_assets={"p1-a1": asset("p1-a1")},
+    )
+    assets = AssetRepo(conn, clock)
+    job = BackfillJob(immich, assets, CursorRepo(conn), Settings(partners_enabled=False))
+    job.start()
+    progress = job.run_slice(pages=99)
+
+    assert progress.done is True
+    assert assets.get("own-1") is not None
+    assert assets.get("p1-a1") is None
+    assert assets.get("p2-a1") is None

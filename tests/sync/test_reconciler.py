@@ -5,7 +5,7 @@ import pytest
 from immich_gphotos.clock import FakeClock
 from immich_gphotos.config import Settings
 from immich_gphotos.immich.fake import FakeImmichClient
-from immich_gphotos.immich.protocol import AssetPage, ImmichError
+from immich_gphotos.immich.protocol import AssetPage, ImmichError, ImmichPartner
 from immich_gphotos.models import Asset, Outcome, Priority
 from immich_gphotos.store.assets import AssetRepo
 from immich_gphotos.store.db import connect
@@ -171,3 +171,74 @@ def test_deletions_enabled_requests_trashed_assets_too(rig):
     clock.advance(timedelta(minutes=20))
     reconciler.run_once()
     assert immich.searches[0]["with_deleted"] is True
+
+
+def test_reconciler_discovers_unseen_partner_assets_without_refetching_known(rig):
+    assets, cursors, clock = rig
+    immich = FakeImmichClient(
+        partners=[ImmichPartner(id="p1", name="Alice", email="a@example.com", in_timeline=False)],
+        partner_buckets={"p1": {"2026-09-01T00:00:00.000Z": ["p1-a1"]}},
+        partner_assets={"p1-a1": asset("p1-a1")},
+    )
+    reconciler = Reconciler(immich, assets, cursors, Settings(partners_enabled=True), clock)
+    reconciler.run_once()
+
+    clock.advance(timedelta(minutes=20))
+    first = reconciler.run_once()
+    assert first.enqueued == 1
+    assert assets.get("p1-a1").priority is Priority.RECONCILE
+    assert immich.get_asset_calls == ["p1-a1"]
+
+    # Subsequent reconcile sees the asset is already known and skips get_asset.
+    clock.advance(timedelta(minutes=20))
+    second = reconciler.run_once()
+    assert second.enqueued == 0
+    assert immich.get_asset_calls == ["p1-a1"]
+
+
+def test_reconciler_excludes_in_timeline_partners_when_disabled(rig):
+    assets, cursors, clock = rig
+    own = Asset(
+        immich_id="own-1",
+        checksum="sum-own",
+        filename="own.jpg",
+        type="IMAGE",
+        size_bytes=1,
+        immich_updated_at="2026-09-17T10:00:00Z",
+        original_path=None,
+        visibility="timeline",
+        is_offline=False,
+        is_trashed=False,
+        owner_id="me",
+    )
+    partner_asset = Asset(
+        immich_id="p2-a1",
+        checksum="sum-p2",
+        filename="p2.jpg",
+        type="IMAGE",
+        size_bytes=1,
+        immich_updated_at="2026-09-17T10:00:00Z",
+        original_path=None,
+        visibility="timeline",
+        is_offline=False,
+        is_trashed=False,
+        owner_id="p2",
+    )
+    immich = FakeImmichClient(
+        assets=[own, partner_asset],
+        partners=[
+            ImmichPartner(id="p1", name="Alice", email="a@example.com", in_timeline=False),
+            ImmichPartner(id="p2", name="Bob", email="b@example.com", in_timeline=True),
+        ],
+        partner_buckets={"p1": {"2026-09-01T00:00:00.000Z": ["p1-a1"]}},
+        partner_assets={"p1-a1": asset("p1-a1")},
+    )
+    reconciler = Reconciler(immich, assets, cursors, Settings(partners_enabled=False), clock)
+    reconciler.run_once()
+    clock.advance(timedelta(minutes=20))
+    result = reconciler.run_once()
+
+    assert result.enqueued == 1
+    assert assets.get("own-1") is not None
+    assert assets.get("p1-a1") is None
+    assert assets.get("p2-a1") is None
